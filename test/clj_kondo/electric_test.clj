@@ -68,4 +68,23 @@
                        (Thread/sleep 100)
                        (e/client
                          (js/console.log \"client2\"))))"
-                  "--lang" "cljc"))))))
+                  "--lang" "cljc")))))
+
+  (testing "only works for actual hyperfiddle.electric namespaces"
+    (testing "works with any alias name"
+      (is (empty?
+           (lint! "(ns foo (:require [hyperfiddle.electric3 :as electric]))
+                   (electric/client (js/console.log \"hello\"))"
+                  "--lang" "cljc"))))
+    (testing "works with fully qualified names"
+      (is (empty?
+           (lint! "(ns foo (:require [hyperfiddle.electric3]))
+                   (hyperfiddle.electric3/client (js/console.log \"hello\"))"
+                  "--lang" "cljc"))))
+    (testing "does NOT work for other namespaces with same function names"
+      (assert-submaps
+       '({:level :warning
+          :message "Unresolved namespace js. Are you missing a require?"})
+       (lint! "(ns foo (:require [some.other.ns :as e]))
+               (e/client (js/console.log \"hello\"))"
+              "--lang" "cljc")))))
