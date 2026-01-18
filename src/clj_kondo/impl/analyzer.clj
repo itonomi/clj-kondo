@@ -993,6 +993,33 @@
        (node->line filename expr :redundant-do "redundant do"))))
   (analyze-children ctx (next (:children expr)) false))
 
+(defn- copy-ns-data-for-electric
+  "Copy namespace data from current lang to target lang to support Electric context switching.
+  This ensures namespace aliases remain available when switching between clj/cljs contexts."
+  [{:keys [base-lang lang namespaces ns]} target-lang]
+  (when (and (identical? :cljc base-lang)
+             (not= lang target-lang))
+    (let [ns-name (:name ns)
+          current-ns-data (get-in @namespaces [base-lang lang ns-name])]
+      (when current-ns-data
+        (swap! namespaces update-in [base-lang target-lang ns-name]
+               (fn [existing]
+                 (if existing
+                   (utils/deep-merge existing current-ns-data)
+                   current-ns-data)))))))
+
+(defn analyze-electric-client
+  "Analyze e/client body with :lang set to :cljs"
+  [ctx expr]
+  (copy-ns-data-for-electric ctx :cljs)
+  (analyze-children (assoc ctx :lang :cljs) (next (:children expr)) false))
+
+(defn analyze-electric-server
+  "Analyze e/server body with :lang set to :clj"
+  [ctx expr]
+  (copy-ns-data-for-electric ctx :clj)
+  (analyze-children (assoc ctx :lang :clj) (next (:children expr)) false))
+
 (defn lint-two-forms-binding-vector! [ctx form-name expr]
   (let [num-children (count (:children expr))]
     (when (not= 2 num-children)
@@ -2914,6 +2941,14 @@
                                                                             (str resolved-name)))
                             ([re-frame.core inject-cofx])
                             (re-frame/analyze-inject-cofx ctx expr (str resolved-namespace))
+                            ;; Electric Clojure - e/client switches to cljs context
+                            ([hyperfiddle.electric client]
+                             [hyperfiddle.electric3 client])
+                            (analyze-electric-client ctx expr)
+                            ;; Electric Clojure - e/server switches to clj context
+                            ([hyperfiddle.electric server]
+                             [hyperfiddle.electric3 server])
+                            (analyze-electric-server ctx expr)
                             ;; catch-all
                             (let [next-ctx (cond-> ctx
                                              (one-of [resolved-namespace resolved-name]
